@@ -1,3 +1,4 @@
+
 // SamplerApp: the whole sampler + audio looper on top of Session, and its FM-1 side.
 // Bytes in (MIDI of the FM-1), bytes out (SysEx draw commands for its 240x240 screen and LEDs), no platform code: runs unchanged on the host
 // (tools/app_sim) and in the Android app. The phone UI (ui/SamplerUI) reads the same knobs and edits them by touch.
@@ -13,6 +14,7 @@
 #include <deque>
 #include <functional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 struct SurfaceCell { std::string text; uint16_t fg = 0, bg = 0; bool known = false; };
@@ -29,6 +31,7 @@ public:
         bool valid = false, isChoice = false;
         std::function<void(int)> step;       // encoder detents
         std::function<void(float)> set;      // absolute 0..1 (touch)
+        std::function<void()> reset;
     };
     using Knobs = std::array<Knob, 4>;
     struct Entry { std::string label, group, path; bool kit; };
@@ -139,6 +142,7 @@ private:
     Page page_ = P_HOME;
     int track_ = 0;
     std::array<TrackState, kTracks> ts_;
+std::unordered_map<const void*, float> knobDefaults_;
     // global effects
     float reverbSize_ = 0.7f, reverbDw_ = 0.35f, delayTime_ = 0.4f, delayFb_ = 0.45f;
     int loopSrc_ = 1;
