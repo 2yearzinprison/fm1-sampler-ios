@@ -8,12 +8,101 @@
 #import "AudioImport.h"
 #import "Diag.h"
 #include "Core.h"
+#include <algorithm>
+#include <unordered_map>
+
+// A touch keyboard that sends the same raw FM-1 keys through the sampler's scale/chord mapping.
+@interface PianoKeyboardView : UIView
+- (void)releaseAllKeys;
+@end
+
+@implementation PianoKeyboardView {
+    std::unordered_map<UITouch*, int> _held;
+}
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        self.multipleTouchEnabled = YES;
+        self.opaque = NO;
+        self.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.96];
+        self.layer.cornerRadius = 12;
+        self.clipsToBounds = YES;
+    }
+    return self;
+}
+- (BOOL)isBlack:(int)key {
+    const int pc = (53 + key) % 12;
+    return pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10;
+}
+- (int)keyAt:(CGPoint)p {
+    const CGFloat whiteW = self.bounds.size.width / 16.0;
+    const CGFloat blackW = whiteW * 0.58;
+    // Test the raised black keys first, as on a physical piano.
+    int whiteBefore = 0;
+    for (int k = 0; k < 27; ++k) {
+        if ([self isBlack:k]) {
+            const CGRect r = CGRectMake(whiteBefore * whiteW - blackW / 2, 0, blackW, self.bounds.size.height * 0.62);
+            if (CGRectContainsPoint(r, p)) return k;
+        } else ++whiteBefore;
+    }
+    const int wi = std::min(15, std::max(0, (int)(p.x / whiteW)));
+    whiteBefore = 0;
+    for (int k = 0; k < 27; ++k) if (![self isBlack:k]) {
+        if (whiteBefore++ == wi) return k;
+    }
+    return -1;
+}
+- (void)sendKey:(int)key down:(BOOL)down {
+    if (key >= 0 && key < 27) Backend.shared.core->keyEvent(53 + key, down);
+}
+- (void)drawRect:(CGRect)rect {
+    CGContextRef c = UIGraphicsGetCurrentContext();
+    const CGFloat ww = self.bounds.size.width / 16.0, bh = self.bounds.size.height * 0.62;
+    int whiteBefore = 0;
+    for (int k = 0; k < 27; ++k) if (![self isBlack:k]) {
+        CGRect r = CGRectMake(whiteBefore * ww, 0, ww, self.bounds.size.height);
+        const auto it = std::find_if(_held.begin(), _held.end(), [k](const auto& pair) { return pair.second == k; });
+        UIColor* color = it != _held.end() ? [UIColor colorWithRed:1 green:0.38 blue:0.08 alpha:1] : UIColor.whiteColor;
+        CGContextSetFillColorWithColor(c, color.CGColor);
+        CGContextFillRect(c, r);
+        CGContextSetStrokeColorWithColor(c, [UIColor colorWithWhite:0.18 alpha:1].CGColor);
+        CGContextSetLineWidth(c, 1);
+        CGContextStrokeRect(c, r);
+        ++whiteBefore;
+    }
+    const CGFloat bw = ww * 0.58;
+    whiteBefore = 0;
+    for (int k = 0; k < 27; ++k) {
+        if ([self isBlack:k]) {
+            CGRect r = CGRectMake(whiteBefore * ww - bw / 2, 0, bw, bh);
+            const auto it = std::find_if(_held.begin(), _held.end(), [k](const auto& pair) { return pair.second == k; });
+            UIColor* color = it != _held.end() ? [UIColor colorWithRed:1 green:0.38 blue:0.08 alpha:1] : [UIColor colorWithWhite:0.08 alpha:1];
+            UIBezierPath* path = [UIBezierPath bezierPathWithRoundedRect:r cornerRadius:2];
+            [color setFill]; [path fill];
+        } else ++whiteBefore;
+    }
+}
+- (void)updateTouch:(UITouch*)touch {
+    const int next = [self keyAt:[touch locationInView:self]];
+    auto it = _held.find(touch);
+    if (it != _held.end() && it->second == next) return;
+    if (it != _held.end()) { [self sendKey:it->second down:NO]; _held.erase(it); }
+    if (next >= 0) { _held[touch] = next; [self sendKey:next down:YES]; }
+    [self setNeedsDisplay];
+}
+- (void)touchesBegan:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event { for (UITouch* t in touches) [self updateTouch:t]; }
+- (void)touchesMoved:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event { for (UITouch* t in touches) [self updateTouch:t]; }
+- (void)touchesEnded:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event { for (UITouch* t in touches) { auto i = _held.find(t); if (i != _held.end()) { [self sendKey:i->second down:NO]; _held.erase(i); } } [self setNeedsDisplay]; }
+- (void)touchesCancelled:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event { [self touchesEnded:touches withEvent:event]; }
+- (void)releaseAllKeys { for (const auto& k : _held) [self sendKey:k.second down:NO]; _held.clear(); [self setNeedsDisplay]; }
+@end
 
 @interface ViewController () <UIDocumentPickerDelegate>
 @end
 
 @implementation ViewController {
     SamplerView* _view;
+    PianoKeyboardView* _keyboard;
+    UIButton* _keyboardButton;
 }
 
 - (void)loadView {
@@ -28,6 +117,32 @@
     b.onFileRequest = ^{ [weak pickFile]; };
     b.onBluetoothRequest = ^{ [weak pairBluetooth]; };
     b.onMicDenied = ^{ [weak explainMicDenied]; };
+    _keyboard = [[PianoKeyboardView alloc] initWithFrame:CGRectZero];
+    _keyboard.translatesAutoresizingMaskIntoConstraints = NO;
+    _keyboard.hidden = YES;
+    [self.view addSubview:_keyboard];
+    _keyboardButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    _keyboardButton.translatesAutoresizingMaskIntoConstraints = NO;
+    _keyboardButton.titleLabel.font = [UIFont boldSystemFontOfSize:13];
+    _keyboardButton.tintColor = UIColor.whiteColor;
+    _keyboardButton.backgroundColor = [UIColor colorWithWhite:0.12 alpha:0.92];
+    _keyboardButton.layer.cornerRadius = 8;
+    _keyboardButton.layer.borderWidth = 1;
+    _keyboardButton.layer.borderColor = [UIColor colorWithWhite:0.48 alpha:1].CGColor;
+    [_keyboardButton setTitle:@"KEYS" forState:UIControlStateNormal];
+    [_keyboardButton addTarget:self action:@selector(toggleKeyboard) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:_keyboardButton];
+    UILayoutGuide* safe = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [_keyboard.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:8],
+        [_keyboard.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-8],
+        [_keyboard.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-8],
+        [_keyboard.heightAnchor constraintEqualToAnchor:safe.heightAnchor multiplier:0.44],
+        [_keyboardButton.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8],
+        [_keyboardButton.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12],
+        [_keyboardButton.widthAnchor constraintEqualToConstant:72],
+        [_keyboardButton.heightAnchor constraintEqualToConstant:38]
+    ]];
     [b start];
     [_view startAnimating];
     // diagnostics: FM1_IMPORT=<a.m4a,b.aif,...> imports Documents/import/<file> one after the other, as if picked (tests the decoder on the phone)
@@ -38,6 +153,12 @@
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((4 + 3 * i) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self importURL:u removeAfter:NO]; });
         }
     }
+}
+
+- (void)toggleKeyboard {
+    _keyboard.hidden = !_keyboard.hidden;
+    if (_keyboard.hidden) [_keyboard releaseAllKeys];
+    [_keyboardButton setTitle:_keyboard.hidden ? @"KEYS" : @"DONE" forState:UIControlStateNormal];
 }
 
 - (BOOL)prefersStatusBarHidden { return YES; }
