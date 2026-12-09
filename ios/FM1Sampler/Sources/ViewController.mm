@@ -9,7 +9,6 @@
 #import "Diag.h"
 #include "Core.h"
 #include <algorithm>
-#include <unordered_map>
 
 // A touch keyboard that sends the same raw FM-1 keys through the sampler's scale/chord mapping.
 @interface PianoKeyboardView : UIView
@@ -17,11 +16,14 @@
 @end
 
 @implementation PianoKeyboardView {
-    std::unordered_map<UITouch*, int> _held;
+    NSMutableArray<UITouch*>* _heldTouches;
+    NSMutableArray<NSNumber*>* _heldKeys;
 }
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame])) {
         self.multipleTouchEnabled = YES;
+        _heldTouches = [NSMutableArray array];
+        _heldKeys = [NSMutableArray array];
         self.opaque = NO;
         self.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.96];
         self.layer.cornerRadius = 12;
@@ -60,8 +62,7 @@
     int whiteBefore = 0;
     for (int k = 0; k < 27; ++k) if (![self isBlack:k]) {
         CGRect r = CGRectMake(whiteBefore * ww, 0, ww, self.bounds.size.height);
-        const auto it = std::find_if(_held.begin(), _held.end(), [k](const auto& pair) { return pair.second == k; });
-        UIColor* color = it != _held.end() ? [UIColor colorWithRed:1 green:0.38 blue:0.08 alpha:1] : UIColor.whiteColor;
+        UIColor* color = [_heldKeys containsObject:@(k)] ? [UIColor colorWithRed:1 green:0.38 blue:0.08 alpha:1] : UIColor.whiteColor;
         CGContextSetFillColorWithColor(c, color.CGColor);
         CGContextFillRect(c, r);
         CGContextSetStrokeColorWithColor(c, [UIColor colorWithWhite:0.18 alpha:1].CGColor);
@@ -74,8 +75,7 @@
     for (int k = 0; k < 27; ++k) {
         if ([self isBlack:k]) {
             CGRect r = CGRectMake(whiteBefore * ww - bw / 2, 0, bw, bh);
-            const auto it = std::find_if(_held.begin(), _held.end(), [k](const auto& pair) { return pair.second == k; });
-            UIColor* color = it != _held.end() ? [UIColor colorWithRed:1 green:0.38 blue:0.08 alpha:1] : [UIColor colorWithWhite:0.08 alpha:1];
+            UIColor* color = [_heldKeys containsObject:@(k)] ? [UIColor colorWithRed:1 green:0.38 blue:0.08 alpha:1] : [UIColor colorWithWhite:0.08 alpha:1];
             UIBezierPath* path = [UIBezierPath bezierPathWithRoundedRect:r cornerRadius:2];
             [color setFill]; [path fill];
         } else ++whiteBefore;
@@ -83,17 +83,40 @@
 }
 - (void)updateTouch:(UITouch*)touch {
     const int next = [self keyAt:[touch locationInView:self]];
-    auto it = _held.find(touch);
-    if (it != _held.end() && it->second == next) return;
-    if (it != _held.end()) { [self sendKey:it->second down:NO]; _held.erase(it); }
-    if (next >= 0) { _held[touch] = next; [self sendKey:next down:YES]; }
+    NSUInteger index = [_heldTouches indexOfObjectIdenticalTo:touch];
+    if (index != NSNotFound && _heldKeys[index].intValue == next) return;
+    if (index != NSNotFound) {
+        [self sendKey:_heldKeys[index].intValue down:NO];
+        [_heldTouches removeObjectAtIndex:index];
+        [_heldKeys removeObjectAtIndex:index];
+    }
+    if (next >= 0) {
+        [_heldTouches addObject:touch];
+        [_heldKeys addObject:@(next)];
+        [self sendKey:next down:YES];
+    }
     [self setNeedsDisplay];
 }
 - (void)touchesBegan:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event { for (UITouch* t in touches) [self updateTouch:t]; }
 - (void)touchesMoved:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event { for (UITouch* t in touches) [self updateTouch:t]; }
-- (void)touchesEnded:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event { for (UITouch* t in touches) { auto i = _held.find(t); if (i != _held.end()) { [self sendKey:i->second down:NO]; _held.erase(i); } } [self setNeedsDisplay]; }
+- (void)touchesEnded:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
+    for (UITouch* t in touches) {
+        NSUInteger index = [_heldTouches indexOfObjectIdenticalTo:t];
+        if (index != NSNotFound) {
+            [self sendKey:_heldKeys[index].intValue down:NO];
+            [_heldTouches removeObjectAtIndex:index];
+            [_heldKeys removeObjectAtIndex:index];
+        }
+    }
+    [self setNeedsDisplay];
+}
 - (void)touchesCancelled:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event { [self touchesEnded:touches withEvent:event]; }
-- (void)releaseAllKeys { for (const auto& k : _held) [self sendKey:k.second down:NO]; _held.clear(); [self setNeedsDisplay]; }
+- (void)releaseAllKeys {
+    for (NSNumber* key in _heldKeys) [self sendKey:key.intValue down:NO];
+    [_heldTouches removeAllObjects];
+    [_heldKeys removeAllObjects];
+    [self setNeedsDisplay];
+}
 @end
 
 @interface ViewController () <UIDocumentPickerDelegate>
