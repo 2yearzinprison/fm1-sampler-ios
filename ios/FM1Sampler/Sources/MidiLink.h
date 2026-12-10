@@ -7,7 +7,7 @@
 typedef void (^MidiReceiver)(const uint8_t* bytes, size_t n);
 
 @interface MidiLink : NSObject
-- (instancetype)initWithReceiver:(MidiReceiver)rx;
+- (instancetype)initWithReceiver:(MidiReceiver)rx externalReceiver:(MidiReceiver)externalRx;
 - (void)start;                                          // main thread
 - (void)send:(const uint8_t*)bytes length:(size_t)n;    // complete SysEx messages (F0 .. F7), any thread
 @property (atomic, readonly) BOOL connected;            // a destination to the FM-1 is open

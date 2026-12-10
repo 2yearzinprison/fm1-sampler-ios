@@ -1,0 +1,47 @@
+name: Build unsigned iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode
+        run: xcodebuild -version
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          cd ios
+          xcodegen
+
+      - name: Build unsigned app
+        run: |
+          set -euxo pipefail
+          mkdir -p build/Payload
+          xcodebuild -project ios/FM1Sampler.xcodeproj \
+            -scheme FM1Sampler \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/DerivedData \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+          APP="$(find build/DerivedData -type d -name FM1Sampler.app -print -quit)"
+          test -n "$APP"
+          cp -R "$APP" build/Payload/
+          cd build
+          zip -r "../FM1Sampler-unsigned.ipa" Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: FM1Sampler-unsigned
+          path: FM1Sampler-unsigned.ipa

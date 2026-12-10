@@ -1,6 +1,7 @@
 #import "MidiLink.h"
 #import "Diag.h"
 #import <CoreMIDI/CoreMIDI.h>
+#include <algorithm>
 #include <atomic>
 #include <mutex>
 #include <vector>
@@ -51,16 +52,18 @@ int umpWords(uint32_t w) { static const int k[16] = {1, 1, 1, 2, 2, 4, 1, 1, 2, 
 
 @implementation MidiLink {
     MidiReceiver _rx;
+    MidiReceiver _externalRx;
     MIDIClientRef _client;
-    MIDIPortRef _inPort, _outPort;
+    MIDIPortRef _inPort, _extInPort, _outPort;
     MIDIEndpointRef _src;
+    std::vector<MIDIEndpointRef> _extSrcs;
     std::atomic<MIDIEndpointRef> _dst;
     std::mutex _sendMtx;
     std::vector<uint8_t> _evbuf;
 }
 
-- (instancetype)initWithReceiver:(MidiReceiver)rx {
-    if ((self = [super init])) { _rx = [rx copy]; _dst = 0; }
+- (instancetype)initWithReceiver:(MidiReceiver)rx externalReceiver:(MidiReceiver)externalRx {
+    if ((self = [super init])) { _rx = [rx copy]; _externalRx = [externalRx copy]; _dst = 0; }
     return self;
 }
 
@@ -116,6 +119,32 @@ int umpWords(uint32_t w) { static const int k[16] = {1, 1, 1, 2, 2, 4, 1, 1, 2, 
         flush();
     });
     if (r != noErr) fm1log("input port: %d", (int)r);
+    MidiReceiver externalRx = _externalRx;
+    r = MIDIInputPortCreateWithProtocol(_client, CFSTR("external MIDI"), kMIDIProtocol_1_0, &_extInPort, ^(const MIDIEventList* list, void*) {
+        uint8_t b[512]; size_t n = 0;
+        auto flush = [&] { if (n) { externalRx(b, n); n = 0; } };
+        auto put = [&](uint8_t v) { if (n == sizeof b) flush(); b[n++] = v; };
+        const MIDIEventPacket* p = &list->packet[0];
+        for (UInt32 k = 0; k < list->numPackets; k++, p = MIDIEventPacketNext(p)) {
+            for (UInt32 i = 0; i < p->wordCount;) {
+                const uint32_t w = p->words[i];
+                const int words = umpWords(w);
+                if (i + words > p->wordCount) break;
+                const uint8_t mt = w >> 28;
+                if (mt == 0x2) {
+                    const uint8_t s = (w >> 16) & 0xff;
+                    put(s); put((w >> 8) & 0x7f);
+                    if ((s & 0xf0) != 0xc0 && (s & 0xf0) != 0xd0) put(w & 0x7f);
+                } else if (mt == 0x1) {
+                    const uint8_t s = (w >> 16) & 0xff;
+                    put(s);
+                }
+                i += words;
+            }
+        }
+        flush();
+    });
+    if (r != noErr) fm1log("external MIDI input port: %d", (int)r);
     r = MIDIOutputPortCreate(_client, CFSTR("to FM-1"), &_outPort);
     if (r != noErr) fm1log("output port: %d", (int)r);
     [self rescan];
@@ -134,6 +163,25 @@ int umpWords(uint32_t w) { static const int k[16] = {1, 1, 1, 2, 2, 4, 1, 1, 2, 
         if (score(nm) && s > bestS) { bestS = s; src = e; srcName = nm; }
     }
     const MIDIEntityRef srcEntity = src ? entityOf(src) : 0;
+    std::vector<MIDIEndpointRef> extSources;
+    for (ItemCount i = 0, n = MIDIGetNumberOfSources(); i < n; i++) {
+        MIDIEndpointRef e = MIDIGetSource(i);
+        if (!e || offline(e) || e == src) continue;
+        extSources.push_back(e);
+    }
+    if (_extInPort) {
+        for (MIDIEndpointRef old : _extSrcs) {
+            if (std::find(extSources.begin(), extSources.end(), old) == extSources.end())
+                MIDIPortDisconnectSource(_extInPort, old);
+        }
+        for (MIDIEndpointRef e : extSources) {
+            if (std::find(_extSrcs.begin(), _extSrcs.end(), e) == _extSrcs.end()) {
+                OSStatus r = MIDIPortConnectSource(_extInPort, e, nullptr);
+                fm1log("external MIDI source: %s (%d)", endpointName(e).UTF8String, (int)r);
+            }
+        }
+        _extSrcs = std::move(extSources);
+    }
     for (ItemCount i = 0, n = MIDIGetNumberOfDestinations(); i < n; i++) {
         MIDIEndpointRef e = MIDIGetDestination(i);
         if (!e || offline(e)) continue;

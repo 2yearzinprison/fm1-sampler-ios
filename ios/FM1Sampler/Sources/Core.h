@@ -23,6 +23,7 @@ public:
     Session& session() { return *session_; }
 
     void midiIn(const uint8_t* d, size_t n);         // raw MIDI 1.0 bytes from the FM-1 (any chunking; SysEx may span calls)
+    void midiExternalIn(const uint8_t* d, size_t n); // standard MIDI notes from a keyboard/DAW
     std::vector<uint8_t> tick(uint32_t nowMs);       // ~60 Hz: runs the app, returns the SysEx bytes it wants sent to the FM-1
     bool wantFile();                                 // the phone UI asked for the disk picker
     void importFile(const std::string& wavPath);     // a picked file, already converted to a 16-bit WAV in the data dir

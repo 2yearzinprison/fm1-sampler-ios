@@ -108,6 +108,8 @@ std::vector<Action> parseScript(const char* s) {
         Backend* s = weakSelf;
         if (bridge->enabled()) bridge->fromUnit(b, n, s ? s.nowMs : 0);
         if (!bridge->active()) core->midiIn(b, n);
+    } externalReceiver:^(const uint8_t* b, size_t n) {
+        core->midiExternalIn(b, n);
     }];
     [_midi start];
     _toggleRemote = false; _wantBluetooth = false;

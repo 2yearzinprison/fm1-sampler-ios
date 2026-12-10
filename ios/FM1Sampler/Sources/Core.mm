@@ -22,12 +22,36 @@ void Core::midiIn(const uint8_t* d, size_t n) {
             if (s == 0xf7) { inSx_ = false; app_->onSysex(sx_.data(), sx_.size()); }
             continue;
         }
+
         if (s == 0xf0) { inSx_ = true; sx_.assign(1, s); msgLen_ = 0; continue; }
         if (s >= 0xf0) { msgLen_ = 0; continue; }
         if (s >= 0x80) { msg_[0] = s; msgLen_ = 1; msgNeed_ = ((s & 0xf0) == 0xc0 || (s & 0xf0) == 0xd0) ? 2 : 3; continue; }
         if (msgLen_ == 0) continue;                     // a data byte without a status
         msg_[msgLen_++] = s;
         if (msgLen_ == msgNeed_) { if (msgNeed_ == 3) app_->onMidi(msg_, 3); msgLen_ = 1; }   // running status: the status stays
+    }
+}
+
+void Core::midiExternalIn(const uint8_t* d, size_t n) {
+    std::lock_guard<std::mutex> l(mtx_);
+    uint8_t msg[3] = {0, 0, 0};
+    int len = 0, need = 3;
+    for (size_t i = 0; i < n; i++) {
+        const uint8_t s = d[i];
+        if (s >= 0xf8) continue;
+        if (s >= 0x80) {
+            msg[0] = s;
+            len = 1;
+            need = ((s & 0xf0) == 0xc0 || (s & 0xf0) == 0xd0) ? 2 : 3;
+        } else if (len) {
+            msg[len++] = s;
+            if (len == need) {
+                const int type = msg[0] & 0xf0;
+                if (type == 0x90 && msg[2] > 0) app_->playNote(msg[1], true);
+                else if (type == 0x80 || (type == 0x90 && msg[2] == 0)) app_->playNote(msg[1], false);
+                len = 1;
+            }
+        }
     }
 }
 
