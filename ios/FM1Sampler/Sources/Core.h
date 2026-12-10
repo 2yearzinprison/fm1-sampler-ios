@@ -24,6 +24,8 @@ public:
 
     void midiIn(const uint8_t* d, size_t n);         // raw MIDI 1.0 bytes from the FM-1 (any chunking; SysEx may span calls)
     void midiExternalIn(const uint8_t* d, size_t n); // standard MIDI notes from a keyboard/DAW
+    void setMidiLearn(bool on);
+    bool midiLearn() const;
     std::vector<uint8_t> tick(uint32_t nowMs);       // ~60 Hz: runs the app, returns the SysEx bytes it wants sent to the FM-1
     bool wantFile();                                 // the phone UI asked for the disk picker
     void importFile(const std::string& wavPath);     // a picked file, already converted to a 16-bit WAV in the data dir
@@ -41,8 +43,9 @@ private:
     std::unique_ptr<Session> session_;
     std::unique_ptr<SamplerApp> app_;
     std::unique_ptr<SamplerUI> ui_;
-    std::mutex mtx_;
+    mutable std::mutex mtx_;
     std::vector<uint8_t> out_;
     std::vector<uint8_t> sx_; bool inSx_ = false;
+    std::string dataDir_;
     uint8_t msg_[3] = {0, 0, 0}; int msgLen_ = 0, msgNeed_ = 3;
 };

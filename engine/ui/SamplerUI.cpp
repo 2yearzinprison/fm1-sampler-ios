@@ -384,7 +384,7 @@ void SamplerUI::knob(float cx, float cy, SamplerApp::Page page, int idx, bool) {
     text(cx, cy + 39, 13.5f, kPaper, p.value, 1, true);
     text(cx, cy + 58, 9, kDim, fit(p.name, 100, 9), 1, true);
     Rect hr{cx - 46, cy - R - 8, 92, 2 * R + 80};
-    hit(hr, [this, n](float, float y) { dragY_ = y; dragV_ = n; },
+    hit(hr, [this, n, page, idx](float, float y) { app_.midiLearnKnob(page, idx); dragY_ = y; dragV_ = n; },
         [this, page, idx](float, float y) { app_.knobs(page)[(size_t)idx].set(clamp01(dragV_ + (dragY_ - y) / 110.f)); });
 }
 

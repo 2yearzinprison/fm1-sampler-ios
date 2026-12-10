@@ -56,7 +56,7 @@ std::vector<Action> parseScript(const char* s) {
     BOOL _started;
     // RemoteFM1 (optional, Documents/remotefm1 = "1"): an FM-1 with the RemoteFM1 firmware as the panel, over USB or Bluetooth
     std::unique_ptr<RemoteBridge> _bridge;
-    std::atomic<bool> _toggleRemote, _wantBluetooth;
+    std::atomic<bool> _toggleRemote, _wantBluetooth, _toggleMidiLearn, _midiLearnState;
 }
 
 + (instancetype)shared {
@@ -110,12 +110,21 @@ std::vector<Action> parseScript(const char* s) {
         if (!bridge->active()) core->midiIn(b, n);
     } externalReceiver:^(const uint8_t* b, size_t n) {
         core->midiExternalIn(b, n);
+        Backend* s = weakSelf;
+        if (s) s->_midiLearnState = core->midiLearn();
     }];
     [_midi start];
-    _toggleRemote = false; _wantBluetooth = false;
+    _toggleRemote = false; _wantBluetooth = false; _toggleMidiLearn = false; _midiLearnState = false;
     if (self.remoteFM1Enabled) bridge->setEnabled(true, self.nowMs);
-    core->setExtraRows([bridge, weakSelf]() {   // runs inside the UI's lock: read state, raise flags, nothing else
+    core->setExtraRows([bridge, weakSelf, core]() {   // runs inside the UI's lock: read state, raise flags, nothing else
         std::vector<SamplerUIExtraRow> rows;
+        SamplerUIExtraRow learn;
+        const bool learning = weakSelf ? weakSelf->_midiLearnState.load() : false;
+        learn.label = learning ? "MIDI LEARN: ON" : "MIDI LEARN";
+        learn.hint = learning ? "tap a knob, then turn a physical MIDI knob" : "tap: bind a physical MIDI CC to an app knob";
+        learn.hot = learning;
+        learn.tap = [weakSelf] { Backend* s = weakSelf; if (s) s->_toggleMidiLearn = true; };
+        rows.push_back(learn);
         const bool on = bridge->enabled();
         SamplerUIExtraRow a;
         a.label = on ? bridge->status() : "REMOTEFM1 FIRMWARE: OFF";
@@ -178,6 +187,11 @@ std::vector<Action> parseScript(const char* s) {
                 self.remoteFM1Enabled = on;
                 _bridge->setEnabled(on, now);
                 core->say(on ? "REMOTEFM1 ON" : "REMOTEFM1 OFF");
+            }
+            if (_toggleMidiLearn.exchange(false)) {
+                const bool on = !_midiLearnState.load();
+                _midiLearnState = on;
+                core->setMidiLearn(on);
             }
             if (_wantBluetooth.exchange(false)) {
                 void (^r)(void) = self.onBluetoothRequest;

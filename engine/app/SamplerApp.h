@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,8 @@ struct SurfaceCell { std::string text; uint16_t fg = 0, bg = 0; bool known = fal
 
 class SamplerApp {
 public:
+    struct MidiMapping { int track = 0, page = 0, knob = 0; };
+    using MidiMappings = std::map<int, MidiMapping>;
     using Send = std::function<void(const uint8_t*, size_t)>;
     static constexpr int kTracks = 8;
     enum Button { OCT_DOWN, OCT_UP, FX, SEL, ENV, LFO, EDIT, GLO, HOME, SAVE, ARP, SEQ, PLAY, REC };
@@ -107,6 +110,12 @@ public:
     static const char* noteName(int r);
     void playNote(int note, bool down);
     void keyEvent(int rawNote, bool down);        // FM-1 key: chromatic note from the firmware
+    void setMidiLearn(bool on);
+    bool midiLearn() const { return midiLearn_; }
+    void midiLearnKnob(Page page, int index);
+    void midiCc(int cc, int value);
+    MidiMappings midiMappings() const { return midiMappings_; }
+    void setMidiMappings(const MidiMappings& mappings) { midiMappings_ = mappings; }
     bool linkSeen() const { return linkSeen_; }
     std::vector<float> peaks(int t, int bins);    // waveform of a track's sample, cached
     std::string sampleLabel(int t) const { return s_.trackLabel(t); }
@@ -165,6 +174,10 @@ private:
     int pingId_ = 0, healCursor_ = 0;
     uint64_t lastLed_ = ~0ull; uint32_t ledAt_ = 0;   // the firmware may light / clear a button LED by itself when it is pressed: resend after every button event and every 400 ms
     int knobMsb_ = 0;
+    bool midiLearn_ = false;
+    bool midiLearnTargetSet_ = false;
+    MidiMapping midiLearnTarget_;
+    MidiMappings midiMappings_;
     int heldNote_[128];
     int keyNotes_[128][3] = {}; int keyCount_[128] = {};
     bool fwDirty_ = true; uint32_t lenAt_ = 0;

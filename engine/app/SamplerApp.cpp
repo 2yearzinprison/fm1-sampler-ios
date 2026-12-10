@@ -395,6 +395,41 @@ void SamplerApp::playNote(int note, bool down) {
     if (down) { heldNote_[note] = track_; s_.noteOn(track_, note, 100); }
     else if (heldNote_[note] >= 0) { s_.noteOff(heldNote_[note], note); heldNote_[note] = -1; }
 }
+
+void SamplerApp::setMidiLearn(bool on) {
+    midiLearn_ = on;
+    midiLearnTargetSet_ = false;
+    say(on ? "MIDI LEARN: TAP A KNOB" : "MIDI LEARN OFF");
+}
+
+void SamplerApp::midiLearnKnob(Page page, int index) {
+    if (!midiLearn_) return;
+    midiLearnTarget_ = MidiMapping{track_, (int)page, index};
+    midiLearnTargetSet_ = true;
+    say("TURN A PHYSICAL KNOB");
+}
+
+void SamplerApp::midiCc(int cc, int value) {
+    if (cc < 0 || cc > 127) return;
+    if (midiLearn_) {
+        if (!midiLearnTargetSet_) { say("FIRST TAP A KNOB"); return; }
+        midiMappings_[cc] = midiLearnTarget_;
+        midiLearn_ = false;
+        midiLearnTargetSet_ = false;
+        say("MIDI CC " + std::to_string(cc) + " LINKED");
+        return;
+    }
+    auto it = midiMappings_.find(cc);
+    if (it == midiMappings_.end()) return;
+    const MidiMapping& m = it->second;
+    if (m.track < 0 || m.track >= kTracks || m.page < 0 || m.page >= kPages || m.knob < 0 || m.knob > 3) return;
+    const int oldTrack = track_;
+    track_ = m.track;
+    Knobs k = knobs((Page)m.page);
+    if (k[m.knob].valid && k[m.knob].set)
+        k[m.knob].set(std::max(0.f, std::min(1.f, value / 127.f)));
+    track_ = oldTrack;
+}
 std::vector<float> SamplerApp::peaks(int t, int bins) {
     const std::string lab = s_.trackLabel(t);
     if (peaksLabel_[t] != lab || nowMs_ - peaksAt_[t] > 700 || (int)peaks_[t].size() != bins) {

@@ -2,12 +2,21 @@
 #include <Session.h>
 #include <SamplerApp.h>
 #include <SamplerUI.h>
+#include <fstream>
+#include <sstream>
 
 Core::Core(const std::string& dataDir, const std::string& sampleDir) {
+    dataDir_ = dataDir;
     session_ = std::make_unique<Session>(44100);   // the FM-1 runs its USB audio at 44.1 kHz, so the whole engine does too (AudioIO converts if the route differs)
     session_->setDataDir(dataDir); session_->setSampleDir(sampleDir);   // before the app: it reads the library and loads the first samples
     app_ = std::make_unique<SamplerApp>(*session_, [this](const uint8_t* m, size_t n) { out_.insert(out_.end(), m, m + n); });
     ui_ = std::make_unique<SamplerUI>(*app_);
+    SamplerApp::MidiMappings mappings;
+    std::ifstream f(dataDir_ + "/midi-mappings.txt");
+    int cc, track, page, knob;
+    while (f >> cc >> track >> page >> knob)
+        mappings[cc] = SamplerApp::MidiMapping{track, page, knob};
+    app_->setMidiMappings(mappings);
 }
 Core::~Core() = default;
 
@@ -49,11 +58,20 @@ void Core::midiExternalIn(const uint8_t* d, size_t n) {
                 const int type = msg[0] & 0xf0;
                 if (type == 0x90 && msg[2] > 0) app_->playNote(msg[1], true);
                 else if (type == 0x80 || (type == 0x90 && msg[2] == 0)) app_->playNote(msg[1], false);
+                else if (type == 0xb0) {
+                    app_->midiCc(msg[1], msg[2]);
+                    std::ofstream f(dataDir_ + "/midi-mappings.txt", std::ios::trunc);
+                    for (const auto& m : app_->midiMappings())
+                        f << m.first << ' ' << m.second.track << ' ' << m.second.page << ' ' << m.second.knob << '\n';
+                }
                 len = 1;
             }
         }
     }
 }
+
+void Core::setMidiLearn(bool on) { std::lock_guard<std::mutex> l(mtx_); app_->setMidiLearn(on); }
+bool Core::midiLearn() const { std::lock_guard<std::mutex> l(mtx_); return app_->midiLearn(); }
 
 std::vector<uint8_t> Core::tick(uint32_t nowMs) {
     std::lock_guard<std::mutex> l(mtx_);
