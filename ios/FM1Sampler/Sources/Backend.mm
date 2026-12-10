@@ -119,7 +119,8 @@ std::vector<Action> parseScript(const char* s) {
     core->setExtraRows([bridge, weakSelf, core]() {   // runs inside the UI's lock: read state, raise flags, nothing else
         std::vector<SamplerUIExtraRow> rows;
         SamplerUIExtraRow learn;
-        const bool learning = weakSelf ? weakSelf->_midiLearnState.load() : false;
+        Backend* s = weakSelf;
+        const bool learning = s ? s->_midiLearnState.load() : false;
         learn.label = learning ? "MIDI LEARN: ON" : "MIDI LEARN";
         learn.hint = learning ? "tap a knob, then turn a physical MIDI knob" : "tap: bind a physical MIDI CC to an app knob";
         learn.hot = learning;
