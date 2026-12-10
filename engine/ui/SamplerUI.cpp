@@ -43,10 +43,7 @@ void SamplerUI::clip(Rect r) { UiOp o; o.type = UiOp::CLIP; o.f[0] = r.x; o.f[1]
 void SamplerUI::endClip() { UiOp o; o.type = UiOp::ENDCLIP; ops_.push_back(o); }
 void SamplerUI::hit(Rect r, std::function<void(float, float)> d, std::function<void(float, float)> m, std::function<void()> u) { hits_.push_back({r, std::move(d), std::move(m), std::move(u)}); }
 void SamplerUI::tap(Rect r, std::function<void()> f) {
-    hit(r, [this, r, f](float, float) {
-        if (app_.midiLearn()) { app_.midiLearnUi(r.x + r.w / 2, r.y + r.h / 2); return; }
-        f();
-    });
+    hit(r, [f](float, float) { f(); });
 }
 std::string SamplerUI::fit(const std::string& s, float width, float size) const {
     const size_t maxc = (size_t)std::max(1.f, width / (size * 0.60f));
@@ -579,7 +576,16 @@ void SamplerUI::deck(Rect r) {
         icon(i, cx, ty, i == 2 ? kOrange : on ? kOrange : kPaper);
         if (on) rrect({cx - 12, ty + 17, 24, 2.7f}, 0, kOrange);
         if (i == 2 && armed && (now_ / 400) % 2 == 0) rrect({cx - 12, ty + 17, 24, 2.7f}, 0, kOrange);
-        tap({cx - 32, ty - 28, 64, 58}, [this, i] { if (i == 0) app_.transportSet(true); else if (i == 1) app_.transportSet(false); else if (i == 2) app_.loopRecord(); else app_.loopClearTrack(); });
+        tap({cx - 32, ty - 28, 64, 58}, [this, i, cx, ty] {
+            if (i <= 2 && app_.midiLearn()) {
+                app_.midiLearnUi(cx, ty);
+                return;
+            }
+            if (i == 0) app_.transportSet(true);
+            else if (i == 1) app_.transportSet(false);
+            else if (i == 2) app_.loopRecord();
+            else app_.loopClearTrack();
+        });
     }
     // tools in the middle: theme, microphone, file from disk, project
     const uint32_t micCol = mic == 1 || mic == 2 ? kOrange : kPaper;
