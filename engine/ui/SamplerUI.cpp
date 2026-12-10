@@ -42,7 +42,12 @@ void SamplerUI::tri(float x1, float y1, float x2, float y2, float x3, float y3, 
 void SamplerUI::clip(Rect r) { UiOp o; o.type = UiOp::CLIP; o.f[0] = r.x; o.f[1] = r.y; o.f[2] = r.w; o.f[3] = r.h; ops_.push_back(o); }
 void SamplerUI::endClip() { UiOp o; o.type = UiOp::ENDCLIP; ops_.push_back(o); }
 void SamplerUI::hit(Rect r, std::function<void(float, float)> d, std::function<void(float, float)> m, std::function<void()> u) { hits_.push_back({r, std::move(d), std::move(m), std::move(u)}); }
-void SamplerUI::tap(Rect r, std::function<void()> f) { hit(r, [f](float, float) { f(); }); }
+void SamplerUI::tap(Rect r, std::function<void()> f) {
+    hit(r, [this, r, f](float, float) {
+        if (app_.midiLearn()) { app_.midiLearnUi(r.x + r.w / 2, r.y + r.h / 2); return; }
+        f();
+    });
+}
 std::string SamplerUI::fit(const std::string& s, float width, float size) const {
     const size_t maxc = (size_t)std::max(1.f, width / (size * 0.60f));
     return s.size() <= maxc ? s : s.substr(0, maxc > 1 ? maxc - 1 : 1) + "\xE2\x80\xA6";

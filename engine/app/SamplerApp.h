@@ -20,7 +20,7 @@ struct SurfaceCell { std::string text; uint16_t fg = 0, bg = 0; bool known = fal
 
 class SamplerApp {
 public:
-    struct MidiMapping { int track = 0, page = 0, knob = 0; };
+    struct MidiMapping { int kind = 0; int track = 0, page = 0, knob = 0; float x = 0, y = 0; };
     using MidiMappings = std::map<int, MidiMapping>;
     using Send = std::function<void(const uint8_t*, size_t)>;
     static constexpr int kTracks = 8;
@@ -113,7 +113,10 @@ public:
     void setMidiLearn(bool on);
     bool midiLearn() const { return midiLearn_; }
     void midiLearnKnob(Page page, int index);
+    void midiLearnUi(float x, float y);
+    void midiNote(int note, bool down);
     void midiCc(int cc, int value);
+    MidiMapping midiMapping(int key) const;
     MidiMappings midiMappings() const { return midiMappings_; }
     void setMidiMappings(const MidiMappings& mappings) { midiMappings_ = mappings; }
     bool linkSeen() const { return linkSeen_; }

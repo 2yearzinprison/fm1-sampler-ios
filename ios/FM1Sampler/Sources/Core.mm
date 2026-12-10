@@ -18,15 +18,25 @@ Core::Core(const std::string& dataDir, const std::string& sampleDir) {
         NSArray<NSString*>* lines = [saved componentsSeparatedByString:@"\n"];
         for (NSString* line in lines) {
             NSArray<NSString*>* v = [line componentsSeparatedByString:@" "];
-            if (v.count == 4)
-                mappings[[v[0] intValue]] = SamplerApp::MidiMapping{[v[1] intValue], [v[2] intValue], [v[3] intValue]};
+            if (v.count == 7) {
+                mappings[[v[0] intValue]] = SamplerApp::MidiMapping{[v[1] intValue], [v[2] intValue], [v[3] intValue], [v[4] intValue], [v[5] floatValue], [v[6] floatValue]};
+            } else if (v.count == 4) {
+                mappings[[v[0] intValue]] = SamplerApp::MidiMapping{0, [v[1] intValue], [v[2] intValue], [v[3] intValue], 0, 0};
+            }
         }
     }
     if (!saved) {
         std::ifstream f(dataDir_ + "/midi-mappings.txt");
-        int cc, track, page, knob;
-        while (f >> cc >> track >> page >> knob)
-            mappings[cc] = SamplerApp::MidiMapping{track, page, knob};
+        int key, kind, track, page, knob;
+        float x, y;
+        while (f >> key >> kind >> track >> page >> knob >> x >> y)
+            mappings[key] = SamplerApp::MidiMapping{kind, track, page, knob, x, y};
+        f.clear();
+        f.seekg(0);
+        int cc, oldTrack, oldPage, oldKnob;
+        while (f >> cc >> oldTrack >> oldPage >> oldKnob)
+            if (mappings.find(cc) == mappings.end())
+                mappings[cc] = SamplerApp::MidiMapping{0, oldTrack, oldPage, oldKnob, 0, 0};
     }
     app_->setMidiMappings(mappings);
 }
@@ -68,13 +78,27 @@ void Core::midiExternalIn(const uint8_t* d, size_t n) {
             msg[len++] = s;
             if (len == need) {
                 const int type = msg[0] & 0xf0;
-                if (type == 0x90 && msg[2] > 0) app_->playNote(msg[1], true);
-                else if (type == 0x80 || (type == 0x90 && msg[2] == 0)) app_->playNote(msg[1], false);
+                if (type == 0x90 && msg[2] > 0) {
+                    app_->midiNote(msg[1], true);
+                    SamplerApp::MidiMapping m = app_->midiMapping(-(msg[1] + 1));
+                    if (m.kind == 1) { ui_->touch(0, m.x, m.y, 0); ui_->touch(2, m.x, m.y, 0); }
+                    NSMutableString* saved = [NSMutableString string];
+                    for (const auto& mapping : app_->midiMappings())
+                        [saved appendFormat:@"%d %d %d %d %d %.3f %.3f\n", mapping.first, mapping.second.kind, mapping.second.track, mapping.second.page, mapping.second.knob, mapping.second.x, mapping.second.y];
+                    [[NSUserDefaults standardUserDefaults] setObject:saved forKey:@"FM1MidiMappings"];
+                    [[NSUserDefaults standardUserDefaults] synchronize];
+                    std::ofstream f(dataDir_ + "/midi-mappings.txt", std::ios::trunc);
+                    f << saved.UTF8String;
+                } else if (type == 0x80 || (type == 0x90 && msg[2] == 0)) {
+                    app_->midiNote(msg[1], false);
+                }
                 else if (type == 0xb0) {
                     app_->midiCc(msg[1], msg[2]);
+                    SamplerApp::MidiMapping m = app_->midiMapping(msg[1]);
+                    if (m.kind == 1) { ui_->touch(0, m.x, m.y, 0); ui_->touch(2, m.x, m.y, 0); }
                     NSMutableString* saved = [NSMutableString string];
                     for (const auto& m : app_->midiMappings())
-                        [saved appendFormat:@"%d %d %d %d\n", m.first, m.second.track, m.second.page, m.second.knob];
+                        [saved appendFormat:@"%d %d %d %d %d %.3f %.3f\n", m.first, m.second.kind, m.second.track, m.second.page, m.second.knob, m.second.x, m.second.y];
                     [[NSUserDefaults standardUserDefaults] setObject:saved forKey:@"FM1MidiMappings"];
                     [[NSUserDefaults standardUserDefaults] synchronize];
                     std::ofstream f(dataDir_ + "/midi-mappings.txt", std::ios::trunc);

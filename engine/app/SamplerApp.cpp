@@ -404,9 +404,37 @@ void SamplerApp::setMidiLearn(bool on) {
 
 void SamplerApp::midiLearnKnob(Page page, int index) {
     if (!midiLearn_) return;
-    midiLearnTarget_ = MidiMapping{track_, (int)page, index};
+    midiLearnTarget_ = MidiMapping{0, track_, (int)page, index, 0, 0};
     midiLearnTargetSet_ = true;
     say("TURN A PHYSICAL KNOB");
+}
+
+void SamplerApp::midiLearnUi(float x, float y) {
+    if (!midiLearn_) return;
+    midiLearnTarget_ = MidiMapping{1, track_, (int)page_, 0, x, y};
+    midiLearnTargetSet_ = true;
+    say("PRESS A PHYSICAL BUTTON OR TURN CC");
+}
+
+void SamplerApp::midiNote(int note, bool down) {
+    if (note < 0 || note > 127) return;
+    const int key = -(note + 1);
+    if (midiLearn_) {
+        if (!midiLearnTargetSet_) { say("FIRST TAP A KNOB OR BUTTON"); return; }
+        midiMappings_[key] = midiLearnTarget_;
+        midiLearn_ = false;
+        midiLearnTargetSet_ = false;
+        say("MIDI NOTE " + std::to_string(note) + " LINKED");
+        return;
+    }
+    auto it = midiMappings_.find(key);
+    if (it != midiMappings_.end()) return;
+    playNote(note, down);
+}
+
+SamplerApp::MidiMapping SamplerApp::midiMapping(int key) const {
+    auto it = midiMappings_.find(key);
+    return it == midiMappings_.end() ? MidiMapping{} : it->second;
 }
 
 void SamplerApp::midiCc(int cc, int value) {
@@ -422,6 +450,7 @@ void SamplerApp::midiCc(int cc, int value) {
     auto it = midiMappings_.find(cc);
     if (it == midiMappings_.end()) return;
     const MidiMapping& m = it->second;
+    if (m.kind == 1) return;
     if (m.track < 0 || m.track >= kTracks || m.page < 0 || m.page >= kPages || m.knob < 0 || m.knob > 3) return;
     const int oldTrack = track_;
     track_ = m.track;
