@@ -4,6 +4,7 @@
 #include <SamplerUI.h>
 #include <fstream>
 #include <sstream>
+#import <Foundation/Foundation.h>
 
 Core::Core(const std::string& dataDir, const std::string& sampleDir) {
     dataDir_ = dataDir;
@@ -12,10 +13,21 @@ Core::Core(const std::string& dataDir, const std::string& sampleDir) {
     app_ = std::make_unique<SamplerApp>(*session_, [this](const uint8_t* m, size_t n) { out_.insert(out_.end(), m, m + n); });
     ui_ = std::make_unique<SamplerUI>(*app_);
     SamplerApp::MidiMappings mappings;
-    std::ifstream f(dataDir_ + "/midi-mappings.txt");
-    int cc, track, page, knob;
-    while (f >> cc >> track >> page >> knob)
-        mappings[cc] = SamplerApp::MidiMapping{track, page, knob};
+    NSString* saved = [[NSUserDefaults standardUserDefaults] stringForKey:@"FM1MidiMappings"];
+    if (saved) {
+        NSArray<NSString*>* lines = [saved componentsSeparatedByString:@"\n"];
+        for (NSString* line in lines) {
+            NSArray<NSString*>* v = [line componentsSeparatedByString:@" "];
+            if (v.count == 4)
+                mappings[[v[0] intValue]] = SamplerApp::MidiMapping{[v[1] intValue], [v[2] intValue], [v[3] intValue]};
+        }
+    }
+    if (!saved) {
+        std::ifstream f(dataDir_ + "/midi-mappings.txt");
+        int cc, track, page, knob;
+        while (f >> cc >> track >> page >> knob)
+            mappings[cc] = SamplerApp::MidiMapping{track, page, knob};
+    }
     app_->setMidiMappings(mappings);
 }
 Core::~Core() = default;
@@ -60,9 +72,13 @@ void Core::midiExternalIn(const uint8_t* d, size_t n) {
                 else if (type == 0x80 || (type == 0x90 && msg[2] == 0)) app_->playNote(msg[1], false);
                 else if (type == 0xb0) {
                     app_->midiCc(msg[1], msg[2]);
-                    std::ofstream f(dataDir_ + "/midi-mappings.txt", std::ios::trunc);
+                    NSMutableString* saved = [NSMutableString string];
                     for (const auto& m : app_->midiMappings())
-                        f << m.first << ' ' << m.second.track << ' ' << m.second.page << ' ' << m.second.knob << '\n';
+                        [saved appendFormat:@"%d %d %d %d\n", m.first, m.second.track, m.second.page, m.second.knob];
+                    [[NSUserDefaults standardUserDefaults] setObject:saved forKey:@"FM1MidiMappings"];
+                    [[NSUserDefaults standardUserDefaults] synchronize];
+                    std::ofstream f(dataDir_ + "/midi-mappings.txt", std::ios::trunc);
+                    f << saved.UTF8String;
                 }
                 len = 1;
             }
